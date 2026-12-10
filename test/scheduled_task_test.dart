@@ -6,6 +6,9 @@ import 'package:background_downloader/callback_task.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'helpers/test_path_provider.dart';
 
 class _InMemoryStorage implements PersistentStorage {
   final Map<String, TaskRecord> _records = {};
@@ -114,10 +117,9 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('scheduled_desktop_test_');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (MethodCall call) async => tempDir.path,
-    );
+    final originalPathProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = TestPathProvider(tempDir.path);
+    addTearDown(() => PathProviderPlatform.instance = originalPathProvider);
     messenger.setMockMethodCallHandler(
       const MethodChannel('dev.fluttercommunity.plus/connectivity'),
       (MethodCall call) async => ['wifi'],
