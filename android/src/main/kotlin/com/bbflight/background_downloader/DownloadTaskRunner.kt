@@ -101,8 +101,8 @@ class DownloadTaskRunner(context: TaskJobContext) : TaskRunner(context) {
             val acceptRangesHeader = connection.headerFields["Accept-Ranges"]
             serverAcceptsRanges =
                 acceptRangesHeader?.first() == "bytes" || connection.responseCode == 206
-            if (task.allowPause && !usesUri) {
-                taskCanResume = serverAcceptsRanges
+            if (task.allowPause) {
+                taskCanResume = !usesUri && serverAcceptsRanges
                 processCanResume(
                     task,
                     taskCanResume
@@ -403,8 +403,8 @@ class DownloadTaskRunner(context: TaskJobContext) : TaskRunner(context) {
             // pause was triggered by re-enqueue request due to WiFi requirement change
             // so we only store local resumeData without posting it
             Log.i(TAG, "Task ${task.taskId} paused in order to re-enqueue")
-            BDPlugin.localResumeData[task.taskId] = ResumeData(
-                task, tempFilePath, resumeStart, eTagHeader
+            NativeStore.getInstance(context.appContext).putResumeData(
+                ResumeData(task, tempFilePath, resumeStart, eTagHeader)
             )
             return TaskStatus.paused
         }
@@ -620,12 +620,24 @@ class DownloadTaskRunner(context: TaskJobContext) : TaskRunner(context) {
      */
     private suspend fun prepResumeAfterFailure() {
         // a Uri download has no temp file, and the temp file may have been deleted already
-        val hasTempFile = tempFilePath.isNotEmpty() && File(tempFilePath).exists()
-        if (hasTempFile && serverAcceptsRanges && bytesTotal + startByte > 1 shl 20) {
+        val tempFile = if (tempFilePath.isNotEmpty()) File(tempFilePath) else null
+        val hasTempFile = tempFile != null && tempFile.exists()
+        val verifiedBytes = if (hasTempFile) {
+            kotlin.math.min(bytesTotal + startByte, tempFile!!.length())
+        } else {
+            0L
+        }
+        val retryConfig = task.options?.retryConfig
+        val minResumeBytes = if (retryConfig?.resetRetriesOnProgress == true) {
+            kotlin.math.min(1L shl 20, retryConfig.minProgressBytes)
+        } else {
+            1L shl 20
+        }
+        if (hasTempFile && serverAcceptsRanges && (verifiedBytes > minResumeBytes || (isResume && verifiedBytes > 0L))) {
             val resumeData = ResumeData(
-                task, tempFilePath, bytesTotal + startByte, eTagHeader
+                task, tempFilePath, verifiedBytes, eTagHeader
             )
-            if (task.retriesRemaining > 0 && task.logicalParentId() == null) {
+            if (NativeRetry.willRetryAfterFailure(context.appContext, task, verifiedBytes)) {
                 // Keep resume data internally for the upcoming native retry rather than posting to Dart
                 pendingRetryResumeData = resumeData
             } else {
