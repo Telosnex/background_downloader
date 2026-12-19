@@ -147,8 +147,11 @@ abstract base class BaseDownloader {
       >();
   Future<void> _lastDatabaseUpdate = Future.value();
 
-  /// Wait for all pending database updates to complete
-  Future<void> flushDatabaseUpdates() => _lastDatabaseUpdate;
+  /// Wait for all pending database updates queued at the time of the call
+  Future<void> flushDatabaseUpdates() async {
+    final pending = _lastDatabaseUpdate;
+    await pending;
+  }
 
   BaseDownloader();
 
@@ -166,6 +169,7 @@ abstract base class BaseDownloader {
     };
     instance._storage = persistentStorage;
     instance.database = database;
+    setDatabasePendingUpdatesFlush(database, instance.flushDatabaseUpdates);
     unawaited(instance.initialize());
     return instance;
   }
@@ -190,18 +194,31 @@ abstract base class BaseDownloader {
     _databaseUpdates.stream
         .asyncMap((data) async {
           try {
-            await _consumeUpdateTaskInDatabase(
-              data.$1,
-              data.$2,
-              data.$3,
-              data.$4,
-              data.$5,
+            await runInDatabaseUpdateZone(
+              () => _consumeUpdateTaskInDatabase(
+                data.$1,
+                data.$2,
+                data.$3,
+                data.$4,
+                data.$5,
+              ),
+            );
+          } catch (e, st) {
+            log.warning(
+              'Failed to update database for ${data.$1.taskId}: $e\n$st',
             );
           } finally {
-            data.$6.complete();
+            if (!data.$6.isCompleted) {
+              data.$6.complete();
+            }
           }
         })
-        .listen((_) {});
+        .listen(
+          (_) {},
+          onError: (Object e, StackTrace st) {
+            log.warning('Unexpected error in database update stream: $e\n$st');
+          },
+        );
     _initConnectivity();
     _readyCompleter.complete(true);
   }
@@ -1174,6 +1191,14 @@ abstract base class BaseDownloader {
     DownloadTask task,
     String contentDisposition,
   );
+
+  /// Returns currently active/delivered OS notifications for this app (Android/iOS testing only)
+  @visibleForTesting
+  Future<List<Map<String, dynamic>>> testActiveNotifications() async => [];
+
+  /// Cancels all active/delivered OS notifications and resets notification group state (testing only)
+  @visibleForTesting
+  Future<void> testCancelAllNotifications() async {}
 
   // Helper methods
 

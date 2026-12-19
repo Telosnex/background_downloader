@@ -6,5 +6,5 @@ sources:
   # commit is a week old.
   - name: 781flyingdutchman/background_downloader
     branch: https://github.com/781flyingdutchman/background_downloader
-    pin: 50af3afccd822eecc89c6cbee34e2507d808ce22
+    pin: 8d87f1f99e8347d0b5e056d06477a6d97cb0169f
     lag_days: 7

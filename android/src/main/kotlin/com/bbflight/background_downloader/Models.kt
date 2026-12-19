@@ -4,6 +4,8 @@ package com.bbflight.background_downloader
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -131,9 +133,10 @@ class TaskOptions(
  * of task this is
  */
 @Suppress("SameParameterValue")
-@OptIn(InternalSerializationApi::class)
+@OptIn(InternalSerializationApi::class, ExperimentalSerializationApi::class)
 @Serializable
 class Task(
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val taskId: String = "${Random.nextInt().absoluteValue}",
     val url: String,
     val urls: List<String> = listOf(),
@@ -157,6 +160,7 @@ class Task(
     val priority: Int = 5,
     val metaData: String = "",
     val displayName: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val creationTime: Long = System.currentTimeMillis(), // untouched, so kept as integer on Android side
     val options: TaskOptions? = null,
     val transferHints: List<Int>? = null,
@@ -284,6 +288,19 @@ class Task(
     /** Returns the parent LogicalTask ID if this is a logical sub-task, else null */
     fun logicalParentId(): String? {
         return options?.subTaskOptions?.parentTaskId
+    }
+
+    /** Returns the parent ParallelDownloadTask ID if this is a chunk task, else null */
+    fun chunkParentId(): String? {
+        if (group != TaskRunner.chunkGroup || metaData.isEmpty()) return null
+        return runCatching {
+            bdJson.decodeFromString<ChunkTaskMetaData>(metaData).parentTaskId
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Returns the composite parent ID for either a logical sub-task or a parallel chunk task */
+    fun compositeParentId(): String? {
+        return logicalParentId() ?: chunkParentId()
     }
 
 
